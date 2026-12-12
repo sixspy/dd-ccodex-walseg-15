@@ -3,13 +3,14 @@ const { createApp } = Vue;
 createApp({
   components: {
     WalsegSegmentDeck: window.WalsegSegmentDeck,
+    WalsegQuarantineShelf: window.WalsegQuarantineShelf,
     WalsegIngestLane: window.WalsegIngestLane,
     WalsegJournalRail: window.WalsegJournalRail,
     WalsegDecodeBench: window.WalsegDecodeBench,
   },
   data() {
     return {
-      view: "segments",
+      view: "ingest",
       profile: null,
       login: "walseg01",
       password: "walseg01",
@@ -19,6 +20,10 @@ createApp({
       segments: [],
       journal: [],
       faults: [],
+      quarantine: [],
+      board: null,
+      completenessGreen: false,
+      completenessReason: "",
       lastJob: null,
     };
   },
@@ -64,6 +69,27 @@ createApp({
       const res = await fetch("/api/volumes/" + encodeURIComponent(this.selectedVol) + "/segments", { credentials: "include" });
       const data = await res.json();
       this.segments = data.items || [];
+      // 齐套灯只取后端口径，前端不自行计算，杜绝三处灯不一致。
+      this.completenessGreen = !!data.completeness_green;
+      this.completenessReason = data.completeness_reason || "";
+      await Promise.all([this.loadQuarantine(), this.loadBoard()]);
+    },
+    async loadQuarantine() {
+      if (!this.selectedVol) return;
+      const res = await fetch("/api/quarantine/" + encodeURIComponent(this.selectedVol), { credentials: "include" });
+      const data = await res.json();
+      this.quarantine = data.items || [];
+    },
+    async loadBoard() {
+      if (!this.selectedVol) return;
+      const res = await fetch("/api/volumes/" + encodeURIComponent(this.selectedVol) + "/board", { credentials: "include" });
+      const data = await res.json();
+      this.board = data.board || null;
+      if (this.board) {
+        // 与段列表、隔离廊同源校验：看板口径优先，任何冲突都不许亮绿。
+        this.completenessGreen = !!this.board.completeness_green;
+        this.completenessReason = this.board.completeness_reason || this.completenessReason;
+      }
     },
     async loadJournal() {
       const res = await fetch("/api/journal/recent", { credentials: "include" });
@@ -90,19 +116,24 @@ createApp({
     <header class="topbar">
       <div class="brand">WAL 段实验室 · {{ profile.display_name }}</div>
       <nav class="nav">
-        <button :class="{active: view==='segments'}" @click="setView('segments')">段卷</button>
         <button :class="{active: view==='ingest'}" @click="setView('ingest')">投喂</button>
-        <button :class="{active: view==='journal'}" @click="setView('journal')">日志</button>
+        <button :class="{active: view==='segments'}" @click="setView('segments')">段卷</button>
         <button :class="{active: view==='decode'}" @click="setView('decode')">解码</button>
+        <button :class="{active: view==='journal'}" @click="setView('journal')">日志</button>
       </nav>
     </header>
     <main class="main">
-      <WalsegSegmentDeck v-show="view==='segments'" :volumes="volumes" :segments="segments"
-        :selected-vol="selectedVol" @select-vol="onSelectVol"/>
       <WalsegIngestLane v-show="view==='ingest'" :volumes="volumes" :selected-vol="selectedVol"
         :last-job="lastJob" @ingested="onIngested"/>
-      <WalsegJournalRail v-show="view==='journal'" :entries="journal"/>
+      <template v-show="view==='segments'">
+        <WalsegSegmentDeck :volumes="volumes" :segments="segments"
+          :selected-vol="selectedVol" :completeness-green="completenessGreen"
+          :completeness-reason="completenessReason" :board="board"
+          @select-vol="onSelectVol"/>
+        <WalsegQuarantineShelf :items="quarantine" :vol-key="selectedVol"/>
+      </template>
       <WalsegDecodeBench v-show="view==='decode'" :faults="faults"/>
+      <WalsegJournalRail v-show="view==='journal'" :entries="journal"/>
     </main>
   </div>
   <div v-else class="login-box panel">

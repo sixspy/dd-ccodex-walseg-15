@@ -1,4 +1,11 @@
-"""投喂作业：扫页、记账、隔离。"""
+"""投喂作业：扫页、记账、隔离。
+
+walseg-15 甲路径口径（拍板后全程不换口）：
+- 段头归属标志错译（MIX_OWNER_CONFLICT）与串卷隔离页（MIX_CROSS_VOLUME）当场硬拒；
+- 硬拒流不生成 segment_files 行（无 formal 也无 mixed/draft 草稿），正式侧零增混入；
+- 坏页原始字节仅入 quarantine_rows 隔离廊台账，供值班核清；
+- used_pages 只随正式可读好页递增；齐套灯由看板层按同一真源计算。
+"""
 
 from __future__ import annotations
 
@@ -17,6 +24,8 @@ class IngestOutcome:
     good_pages: int
     bad_pages: int
     state: str
+    segment_written: bool
+    formal_delta_pages: int
 
 
 class IngestPipeline:
@@ -60,19 +69,47 @@ class IngestPipeline:
                 code = row.code or "UNKNOWN"
                 self.jobs.add_page_row(job_id, row.index, None, "reject", code, [])
                 chunk = raw[row.offset : row.offset + 512] if row.offset + 512 <= len(raw) else b""
+                # 隔离廊是坏页原始字节的唯一落点；正式段表不留任何草稿行。
                 self.quarantine.add(volume_id, row.index, code, chunk.hex())
-        state = "done" if bad == 0 else "done_with_rejects"
-        self.jobs.finish_job(job_id, state, good, bad)
+
         page_count = good + bad
-        self.volumes.bump_used_pages(volume_id, good)
-        self.segments.upsert_segment(
-            volume_id,
-            seg_no=max_epoch or 1,
-            epoch=max_epoch or 1,
-            path_label=source_name,
-            byte_size=len(raw),
-            page_count=page_count,
-            formal_status="formal" if bad == 0 else "mixed",
+        if bad == 0:
+            # 全量好页：唯一允许写正式段册的路径。
+            state = "done"
+            segment_written = True
+            formal_delta = good
+            self.volumes.bump_used_pages(volume_id, good)
+            self.segments.upsert_segment(
+                volume_id,
+                seg_no=max_epoch or 1,
+                epoch=max_epoch or 1,
+                path_label=source_name,
+                byte_size=len(raw),
+                page_count=page_count,
+                formal_status="formal",
+            )
+            self.journal.append(
+                volume_id, max_epoch or 1, max_lsn, "ingest", f"{source_name}:{good}/{page_count}"
+            )
+        else:
+            # 甲路径硬拒：不写 segment_files、不增 used_pages、不补草稿，
+            # 仅留作业 reject 行、隔离廊台账与一条硬拒日志供值班追溯。
+            state = "hard_rejected_mix"
+            segment_written = False
+            formal_delta = 0
+            self.journal.append(
+                volume_id,
+                max_epoch or 1,
+                max_lsn,
+                "ingest_hard_reject",
+                f"{source_name}:rejected {bad}/{page_count} 混列坏页入隔离廊，正式侧零增",
+            )
+        self.jobs.finish_job(job_id, state, good, bad)
+        return IngestOutcome(
+            job_key=job_key,
+            good_pages=good,
+            bad_pages=bad,
+            state=state,
+            segment_written=segment_written,
+            formal_delta_pages=formal_delta,
         )
-        self.journal.append(volume_id, max_epoch or 1, max_lsn, "ingest", f"{source_name}:{good}/{page_count}")
-        return IngestOutcome(job_key=job_key, good_pages=good, bad_pages=bad, state=state)

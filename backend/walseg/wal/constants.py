@@ -24,3 +24,14 @@ PAGE_TYPE_QUARANTINE = 0x7F
 FLAG_COMPRESSED = 0x01
 FLAG_PARTIAL_FLUSH = 0x02
 FLAG_DUAL_FOOTER = 0x04
+
+# 切口 walseg-15：页头 flags 字节的段卷归属标志位。
+# 置位声明该页归属隔离卷（quarantine），清零声明归属正式卷（formal）。
+FLAG_VOL_QUARANTINE = 0x08
+
+# 归属标志字节错译/串卷错误码（甲路径：当场硬拒，不留草稿）。
+MIX_ERR_CONFLICT = "MIX_OWNER_CONFLICT"
+MIX_ERR_CROSS_VOLUME = "MIX_CROSS_VOLUME"
+
+OWNER_FORMAL = "formal"
+OWNER_QUARANTINE = "quarantine"

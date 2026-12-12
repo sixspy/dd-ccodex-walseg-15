@@ -8,9 +8,10 @@ HELP_SECTIONS: list[dict[str, str]] = [
     {"id": "tlv", "title": "TLV 记录", "body": "类型一字节、长度两字小端、随后为载荷，不得穿出页界。"},
     {"id": "ingest", "title": "字节投喂", "body": "上传原始段字节，好页入账、坏页进入隔离廊并记作业行。"},
     {"id": "journal", "title": "回放日志", "body": "检查点、切段、投喂动作按 LSN 序追加到 journal 表。"},
-    {"id": "slotbook", "title": "页型故障表", "body": "十五个切口以页型登记表发现，默认 wired 为假。"},
+    {"id": "slotbook", "title": "页型故障表", "body": "十五个切口以页型登记表发现；切口 15（隔离卷与正式卷混读）已按甲路径接线，其余默认 wired 为假。"},
     {"id": "quota", "title": "段卷配额", "body": "used_pages 随好页递增，超限拒投。"},
     {"id": "quarantine", "title": "隔离廊", "body": "畸形页保留 error_code 与十六进制片段供对照。"},
+    {"id": "mix15", "title": "walseg-15 混列口径", "body": "归属标志错译 MIX_OWNER_CONFLICT 与串卷 MIX_CROSS_VOLUME 当场硬拒不留草稿，正式侧零增；齐套绿由后端单源计算，隔离台账、正式段列表、齐套灯三处同源。"},
     {"id": "decode", "title": "解码预览", "body": "不上账，仅扫页展示 TLV 与错误码。"},
     {"id": "compose", "title": "容器交付", "body": "单服务 FastAPI 托管静态前端与 SQLite 卷。"},
 ]

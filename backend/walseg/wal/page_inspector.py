@@ -16,6 +16,13 @@ from walseg.wal.constants import (
     RECORD_TYPE_NAMES,
 )
 from walseg.wal.crc import verify_page_crc
+from walseg.wal.ownership import (
+    MIX_ERR_CONFLICT,
+    MIX_ERR_CROSS_VOLUME,
+    cross_volume_code,
+    declared_owner,
+    ownership_fault,
+)
 from walseg.wal.tlv import TlvError, iter_records
 from walseg.wal.type_catalog import hint_for_page, hint_for_record, validate_payload_shape
 
@@ -52,6 +59,31 @@ def inspect_flags(flags: int) -> list[InspectFinding]:
     if flags & FLAG_DUAL_FOOTER:
         out.append(InspectFinding("warn", "DUAL_FOOTER", "页标记双页脚争用痕迹"))
     return out
+
+
+def inspect_ownership(page_type: int, flags: int) -> list[InspectFinding]:
+    """walseg-15：段头归属标志位与页型卷属的对照诊断（口径取自 ownership 真源）。"""
+    findings: list[InspectFinding] = []
+    conflict = ownership_fault(page_type, flags)
+    if conflict == MIX_ERR_CONFLICT:
+        findings.append(
+            InspectFinding(
+                "error",
+                MIX_ERR_CONFLICT,
+                f"归属标志错译：页型 0x{page_type:02x} 与 flags=0x{flags:02x} 声明卷属冲突，当场硬拒不留草稿",
+            )
+        )
+        return findings
+    cross = cross_volume_code(page_type, flags)
+    if cross == MIX_ERR_CROSS_VOLUME:
+        findings.append(
+            InspectFinding(
+                "error",
+                MIX_ERR_CROSS_VOLUME,
+                f"串卷：归属标志声明 {declared_owner(page_type, flags)} 页，禁止在正式卷视图标记为可读",
+            )
+        )
+    return findings
 
 
 def inspect_header_fields(page: bytes) -> tuple[int, int, int, int, list[InspectFinding]]:
@@ -141,8 +173,9 @@ def full_inspect(page: bytes) -> dict:
     findings.extend(inspect_magic(page))
     if any(f.code == "TORN_MAGIC" for f in findings):
         return _pack_report(findings)
-    _ptype, _flags, epoch, lsn, hdr_findings = inspect_header_fields(page)
+    _ptype, flags, epoch, lsn, hdr_findings = inspect_header_fields(page)
     findings.extend(hdr_findings)
+    findings.extend(inspect_ownership(_ptype, flags))
     findings.extend(inspect_crc(page))
     findings.extend(inspect_tlv_region(page))
     return _pack_report(findings, epoch=epoch, lsn=lsn)
@@ -206,6 +239,16 @@ _DIAG_PHRASES: dict[str, list[str]] = {
         "段卷 used_pages 不得超过 quota",
         "超限须硬拒或转入超限廊",
         "看板绿灯须与配额同账",
+    ],
+    "MIX_OWNER_CONFLICT": [
+        "页型卷属与 flags 归属标志位冲突即标志字节错译",
+        "错译页当场硬拒，不生成正式段也不留草稿",
+        "齐套灯须与隔离台账、正式段列表同账熄灭",
+    ],
+    "MIX_CROSS_VOLUME": [
+        "隔离卷页不得在正式卷读视图标记为可读",
+        "串卷页原始字节只进隔离廊独立台账",
+        "两路并发刷新也不得把串卷态点亮成齐套",
     ],
 }
 

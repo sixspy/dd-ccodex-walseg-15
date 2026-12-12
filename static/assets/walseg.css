@@ -105,3 +105,13 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2a3545; }
 .theme-line-37 { border-left: 3px solid hsl(851, 55%, 55%); padding-left: 8px; }
 .theme-line-38 { border-left: 3px solid hsl(874, 55%, 55%); padding-left: 8px; }
 .theme-line-39 { border-left: 3px solid hsl(897, 55%, 55%); padding-left: 8px; }
+/* walseg-15：齐套灯与分账样式（灯态只由后端 completeness_green 驱动） */
+.light-cell { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+.light {
+  display: inline-block; padding: 3px 10px; border-radius: 999px;
+  font-weight: 600; letter-spacing: 0.05em; border: 1px solid transparent;
+}
+.light-green { color: #0f1419; background: var(--ok); border-color: var(--ok); }
+.light-red { color: #fff; background: var(--danger); border-color: var(--danger); }
+.mix-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+.mix-table td, .mix-table th { padding: 6px 8px; }

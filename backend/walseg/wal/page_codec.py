@@ -13,6 +13,7 @@ from walseg.wal.constants import (
     RECORD_TYPE_NAMES,
 )
 from walseg.wal.crc import crc32_bytes, verify_page_crc
+from walseg.wal.ownership import ownership_fault
 from walseg.wal.tlv import TlvError, TlvRecord, iter_records, pack_record
 
 
@@ -80,6 +81,13 @@ def encode_page(
 
 def decode_page(page: bytes, strict_crc: bool = True) -> WalPage:
     header = parse_header(page)
+    # walseg-15：归属标志字节错译在任何升格动作之前硬拒，且不留草稿。
+    mix_code = ownership_fault(header.page_type, header.flags)
+    if mix_code is not None:
+        raise PageCodecError(
+            mix_code,
+            f"段头归属标志错译：页型 0x{header.page_type:02x} 与归属标志位 flags=0x{header.flags:02x} 串卷",
+        )
     crc_ok = verify_page_crc(page)
     if strict_crc and not crc_ok:
         raise PageCodecError("CRC_FLIP", "页脚 CRC 与正文不符")

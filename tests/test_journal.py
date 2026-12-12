@@ -16,7 +16,9 @@ def test_slotbook_discover(client):
     res = client.get("/api/slotbook/faults")
     items = res.json()["items"]
     assert len(items) == 15
-    assert all(item["wired"] is False for item in items)
+    # walseg-15 接线后仅 mix_read_quarantine 为已接，其余切口仍为空桩。
+    assert sum(1 for item in items if item["wired"]) == 1
+    assert next(item for item in items if item["slug"] == "mix_read_quarantine")["wired"] is True
     slugs = {item["slug"] for item in items}
     assert "torn_magic" in slugs
     assert "mix_read_quarantine" in slugs

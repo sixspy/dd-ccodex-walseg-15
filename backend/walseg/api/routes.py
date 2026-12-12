@@ -18,7 +18,7 @@ from walseg.store.repos import IngestRepo, QuarantineRepo, SegmentRepo, VolumeRe
 from walseg.store.volume_stats import all_volume_cards, volume_dashboard
 from walseg.api.help_text import help_bundle
 from walseg.wal.record_lexicon import export_flat, lexicon_stats
-from walseg.wal.segment_scan import scan_segment_bytes, scan_to_api
+from walseg.wal.segment_scan import scan_segment_bytes, scan_to_api, stream_completeness
 
 
 def create_app() -> FastAPI:
@@ -64,7 +64,14 @@ def create_app() -> FastAPI:
         if vol is None:
             return {"ok": False, "message": "段卷不存在"}
         segs = SegmentRepo(store).list_for_volume(int(vol["id"]))
-        return {"ok": True, "items": segs}
+        # 齐套灯随正式段列表同包下发，前端不得另算；与隔离廊接口、看板同源。
+        board = volume_dashboard(store, vol_key)
+        return {
+            "ok": True,
+            "items": segs,
+            "completeness_green": bool(board and board["completeness_green"]),
+            "completeness_reason": board["completeness_reason"] if board else "",
+        }
 
     @app.get("/api/journal/recent")
     def journal_recent(profile: dict = Depends(require_operator)):
@@ -118,7 +125,12 @@ def create_app() -> FastAPI:
     async def decode_preview(file: UploadFile = File(...), profile: dict = Depends(require_operator)):
         raw = await file.read()
         rows = scan_segment_bytes(raw, strict_crc=True)
-        return {"ok": True, "pages": scan_to_api(rows)}
+        return {
+            "ok": True,
+            "pages": scan_to_api(rows),
+            # 流级齐套口径后端单算：混列坏页存在时 completeness_green 恒为假。
+            "completeness": stream_completeness(rows),
+        }
 
     @app.get("/api/slotbook/faults")
     def slotbook_faults(profile: dict = Depends(require_operator)):
